@@ -5,7 +5,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .pyevonic import Device as EvonicDevice, Evonic, EvonicError
 
-from .const import CONF_TEMPERATURE_OFFSET, DOMAIN, LOGGER, SCAN_INTERVAL
+from .const import DOMAIN, LOGGER, SCAN_INTERVAL
 
 
 class EvonicCoordinator(DataUpdateCoordinator[EvonicDevice]):
@@ -15,11 +15,7 @@ class EvonicCoordinator(DataUpdateCoordinator[EvonicDevice]):
         self.evonic = Evonic(
             entry.data[CONF_HOST], session=async_get_clientsession(hass)
         )
-        # Added to the fire's temperatures to correct them, in the fire's own unit
-        self.temperature_offset = int(entry.options.get(CONF_TEMPERATURE_OFFSET, 0))
-        super().__init__(
-            hass, LOGGER, config_entry=entry, name=DOMAIN, update_interval=SCAN_INTERVAL
-        )
+        super().__init__(hass, LOGGER, name=DOMAIN, update_interval=SCAN_INTERVAL)
 
     async def async_command_sent(self) -> None:
         """Show the state expected after a command, then confirm it with the fire.
