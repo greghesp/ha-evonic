@@ -8,12 +8,15 @@ from urllib.parse import urlparse
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.components import ssdp
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import aiohttp_client
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service_info.ssdp import (
+    ATTR_UPNP_FRIENDLY_NAME,
+    SsdpServiceInfo,
+)
 from .pyevonic import Evonic, EvonicConnectionError
 
 from .const import DOMAIN, LOGGER
@@ -27,7 +30,7 @@ class EvonicConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         """Get the options flow for this handler."""
-        return EvonicOptionsFlow(config_entry)
+        return EvonicOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -68,14 +71,21 @@ class EvonicConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors or {},
         )
 
-    async def async_step_ssdp(self, discovery_info: ssdp.SsdpServiceInfo) -> FlowResult:
+    async def async_step_ssdp(self, discovery_info: SsdpServiceInfo) -> FlowResult:
         """Handle SSDP discovery."""
         LOGGER.debug("SSDP discovery triggered for Evonic: %s", discovery_info)
         host = str(urlparse(discovery_info.ssdp_location).hostname)
-        friendly_name = discovery_info.upnp.get(ssdp.ATTR_UPNP_FRIENDLY_NAME, host)
+        friendly_name = discovery_info.upnp.get(ATTR_UPNP_FRIENDLY_NAME, host)
 
+        # Entries created or ignored by earlier versions may be keyed on the UDN
         await self.async_set_unique_id(discovery_info.ssdp_udn)
         self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+
+        # The friendly name is the device's SSDP name, which the user step uses as
+        # the unique ID, so both routes must agree or the device is found twice
+        if ATTR_UPNP_FRIENDLY_NAME in discovery_info.upnp:
+            await self.async_set_unique_id(friendly_name)
+            self._abort_if_unique_id_configured(updates={CONF_HOST: host})
 
         self._host = host
         self._friendly_name = friendly_name
@@ -120,10 +130,6 @@ class EvonicConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class EvonicOptionsFlow(OptionsFlow):
     """Handle Evonic options flow."""
-
-    def __init__(self, config_entry: ConfigEntry) -> None:
-        """Initialize options flow."""
-        self.config_entry = config_entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None

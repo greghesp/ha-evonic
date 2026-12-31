@@ -47,11 +47,11 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
 
     def _update_temperature_unit(self) -> None:
         if self.coordinator.data.climate.fahrenheit:
-            self._attr_temperature_unit = UnitOfTemperature.FAHRENHEIT
+            self._attr_native_temperature_unit = UnitOfTemperature.FAHRENHEIT
             self._attr_min_temp = 50.0
             self._attr_max_temp = 90.0
         else:
-            self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+            self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
             self._attr_min_temp = 11.0
             self._attr_max_temp = 32.0
 
@@ -78,14 +78,14 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
         await self.coordinator.async_request_refresh()
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature in the device's unit."""
         if not isinstance(self.coordinator.data.climate.current_temp, int):
             return None
         return float(self.coordinator.data.climate.current_temp)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the target temperature in the device's unit.
         The device always stores the target in Celsius, so convert to
         Fahrenheit when the device is in Fahrenheit mode."""
