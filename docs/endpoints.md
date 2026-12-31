@@ -363,6 +363,8 @@ All requests are `GET` to `http://{device_ip}/`.
 | `GET /auth?pass={password}` | Authenticate for admin access | Returns `allowed` or error string |
 | `GET /setscenary` | Reload and apply the active scenary file | Call after writing to the scenary file via `/edit` |
 
+> Some firmware (e.g. Element4 Volta) does not implement `/voice` and `/cmd` over HTTP. It returns the web UI's HTML page with a `200` status and does not run the command, so commands must be sent over WebSocket instead.
+
 ### Admin Endpoints
 
 Require admin authentication (`GET /auth?pass={password}` first).

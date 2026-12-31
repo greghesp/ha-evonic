@@ -77,6 +77,8 @@ DEFAULT_EFFECTS: dict[str, list[str]] = {
     "alisio1550":   ["Ilusion", "Aurora", "Patriot", "Verona", "Charm", "Viva", "Cocktail", "Campfire", "Royal", "Scarlett", "Lava", "Magma"],
     "alisio1850":   ["Ilusion", "Aurora", "Patriot", "Verona", "Charm", "Viva", "Cocktail", "Campfire", "Royal", "Scarlett", "Lava", "Magma"],
     "alisio850":    ["Ilusion", "Aurora", "Patriot", "Verona", "Charm", "Viva", "Cocktail", "Campfire", "Royal", "Scarlett", "Lava", "Magma"],
+    # Element4 Volta
+    "volectra800":  ["Gold", "Ignite", "Vero", "Spectrum", "Embers", "Red", "Green", "Blue", "Violet", "White", "Color"],
 }
 
 import asyncio
@@ -113,6 +115,7 @@ class Evonic:
     _close_session: bool = False
     _device: Device | None = None
     _effects_last_fetched: datetime | None = field(default=None, init=False)
+    _http_commands_unsupported: bool = field(default=False, init=False)
 
     async def http_request(self, uri, method, data, host=None, scheme=None):
         """ Sends a http request to the Evonic Fire
@@ -215,8 +218,45 @@ class Evonic:
             raise EvonicConnectionError(
                 f"Error occurred while communicating with Evonic device at {self.host} via WebSocket") from exception
 
+    async def _is_web_page(self, response) -> bool:
+        """Return whether a command was answered with the device's web page.
+
+        Some firmware has no HTTP command endpoints and answers unknown paths
+        with its web page and a 200 status, so the command is never executed.
+        Only the start of the body is read, to avoid loading the whole page.
+
+        Raises:
+            EvonicConnectionError: The response could not be read
+            EvonicConnectionTimeoutError: A timeout occurred reading the response
+        """
+        if not response.headers.get("Content-Type", "").lower().startswith("text/html"):
+            return False
+
+        doctype = b"<!doctype html"
+        start = b""
+        try:
+            async with asyncio.timeout(self.request_timeout):
+                while len(start) < len(doctype):
+                    chunk = await response.content.read(64)
+                    if not chunk:
+                        break
+                    start = (start + chunk).lstrip()
+        except asyncio.TimeoutError as exception:
+            raise EvonicConnectionTimeoutError(
+                f"Timeout occurred while reading response from Evonic device at {self.host}") from exception
+        except aiohttp.ClientError as exception:
+            raise EvonicConnectionError(
+                f"Error occurred while reading response from Evonic device at {self.host}") from exception
+        finally:
+            response.close()
+
+        return start.lower().startswith(doctype)
+
     async def request(self, uri, method, data, host=None, scheme=None):
         """Send a request to the Evonic Fire, falling back to WebSocket if HTTP fails.
+
+        Devices found not to support commands over HTTP are sent every later
+        command over WebSocket directly.
 
         Args:
             uri: The URI endpoint
@@ -231,8 +271,18 @@ class Evonic:
         Raises:
             EvonicConnectionError: Both HTTP and WebSocket requests failed
         """
+        is_command = host is None and uri.startswith(("/voice?", "/cmd?"))
+
+        if is_command and self._http_commands_unsupported:
+            await self.ws_request(uri)
+            return None
+
         try:
-            return await self.http_request(uri, method, data, host, scheme)
+            response = await self.http_request(uri, method, data, host, scheme)
+            if is_command and await self._is_web_page(response):
+                self._http_commands_unsupported = True
+                raise EvonicConnectionError("Device does not support commands over HTTP")
+            return response
         except (EvonicConnectionError, EvonicConnectionTimeoutError) as err:
             if host is not None:
                 raise

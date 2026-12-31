@@ -193,6 +193,12 @@ available via the Evonic account system and are not listed here.
 | `electrac600` | Gold, Ignite, Vero, Spectrum, Embers, Red, Green, Blue, Violet, White |
 | `electrac600s` | Gold, Ignite, Vero, Spectrum, Embers, Red, Green, Blue, Violet, White |
 
+### Element4 Volta
+
+| Model | Effects |
+|-------|---------|
+| `volectra800` | Gold, Ignite, Vero, Spectrum, Embers, Red, Green, Blue, Violet, White, Color |
+
 ### European Home
 
 | Model | Effects |
