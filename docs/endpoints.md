@@ -173,7 +173,7 @@ The device pushes state updates as JSON objects. Fields present depend on what c
 
 | Field | Type | Description |
 |---|---|---|
-| `templevel` | int | Target temperature (setpoint) |
+| `templevel` | int | Target temperature (setpoint), in the unit set by `fahrenheit` |
 | `temperature` | int | Actual sensor temperature. `-127` or `127` = sensor error |
 | `fahrenheit` | `0` or `1` | Temperature unit (0=°C, 1=°F) |
 

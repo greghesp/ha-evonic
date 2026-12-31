@@ -86,26 +86,18 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
 
     @property
     def native_target_temperature(self) -> float | None:
-        """Return the target temperature in the device's unit.
-        The device always stores the target in Celsius, so convert to
-        Fahrenheit when the device is in Fahrenheit mode."""
+        """Return the target temperature in the device's unit."""
         if not isinstance(self.coordinator.data.climate.target_temp, int):
             return None
-        temp = float(self.coordinator.data.climate.target_temp)
-        if self.coordinator.data.climate.fahrenheit:
-            return round(temp * 9 / 5 + 32, 1)
-        return temp
+        return float(self.coordinator.data.climate.target_temp)
 
     async def async_set_temperature(self, **kwargs) -> None:
-        """Set new target temperature. HA sends in the entity's declared unit,
-        but the device always expects Celsius for the setpoint."""
+        """Set new target temperature. HA sends it in the entity's declared unit,
+        which is the device's own unit, as the device expects."""
         if "temperature" not in kwargs:
             raise ValueError(f"Expected attribute 'temperature'")
 
         temp = round(kwargs["temperature"])
-        if self.coordinator.data.climate.fahrenheit:
-            temp = round((temp - 32) * 5 / 9)
-
         await self.coordinator.evonic.set_temperature(temp)
         await self.coordinator.async_command_sent()
 
