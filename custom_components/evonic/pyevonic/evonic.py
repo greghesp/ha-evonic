@@ -77,6 +77,8 @@ DEFAULT_EFFECTS: dict[str, list[str]] = {
     "alisio1550":   ["Ilusion", "Aurora", "Patriot", "Verona", "Charm", "Viva", "Cocktail", "Campfire", "Royal", "Scarlett", "Lava", "Magma"],
     "alisio1850":   ["Ilusion", "Aurora", "Patriot", "Verona", "Charm", "Viva", "Cocktail", "Campfire", "Royal", "Scarlett", "Lava", "Magma"],
     "alisio850":    ["Ilusion", "Aurora", "Patriot", "Verona", "Charm", "Viva", "Cocktail", "Campfire", "Royal", "Scarlett", "Lava", "Magma"],
+    # Element4 Volta
+    "volectra800":  ["Gold", "Ignite", "Vero", "Spectrum", "Embers", "Red", "Green", "Blue", "Violet", "White", "Color"],
 }
 
 import asyncio
@@ -101,6 +103,9 @@ from .exceptions import (
 
 LOGGER = logging.getLogger(__name__)
 
+# Seconds to let the fire apply an effect before reading its state
+EFFECT_SETTLE_TIME = 1.0
+
 
 @dataclass
 class Evonic:
@@ -113,6 +118,7 @@ class Evonic:
     _close_session: bool = False
     _device: Device | None = None
     _effects_last_fetched: datetime | None = field(default=None, init=False)
+    _http_commands_unsupported: bool = field(default=False, init=False)
 
     async def http_request(self, uri, method, data, host=None, scheme=None):
         """ Sends a http request to the Evonic Fire
@@ -174,7 +180,7 @@ class Evonic:
         """Send a command to the Evonic Fire via WebSocket.
 
         Opens a connection, sends the command, then closes immediately.
-        Only supports /voice and /cmd endpoints.
+        Supports /voice and /cmd, plus /effect, which has no HTTP equivalent.
 
         Args:
             uri: The URI endpoint (e.g. /voice?command=Fire_ON)
@@ -184,14 +190,16 @@ class Evonic:
             EvonicConnectionTimeoutError: A timeout occurred while communicating
         """
         parsed = urlparse(uri)
-        command_type = parsed.path.lstrip("/")  # "voice" or "cmd"
+        command_type = parsed.path.lstrip("/")  # "voice", "cmd" or "effect"
         params = parse_qs(parsed.query)
         command_value = params.get("command", [None])[0]
 
         if command_value is None:
             raise EvonicConnectionError(f"Cannot convert URI to WebSocket command: {uri}")
 
-        message = json.dumps({command_type: command_value})
+        # Must be compact: some firmware reads a space after the colon as part of
+        # the value, so the command is silently ignored
+        message = json.dumps({command_type: command_value}, separators=(",", ":"))
         ws_url = f"ws://{self.host}:81"
 
         if self.session is None:
@@ -215,8 +223,45 @@ class Evonic:
             raise EvonicConnectionError(
                 f"Error occurred while communicating with Evonic device at {self.host} via WebSocket") from exception
 
+    async def _is_web_page(self, response) -> bool:
+        """Return whether a command was answered with the device's web page.
+
+        Some firmware has no HTTP command endpoints and answers unknown paths
+        with its web page and a 200 status, so the command is never executed.
+        Only the start of the body is read, to avoid loading the whole page.
+
+        Raises:
+            EvonicConnectionError: The response could not be read
+            EvonicConnectionTimeoutError: A timeout occurred reading the response
+        """
+        if not response.headers.get("Content-Type", "").lower().startswith("text/html"):
+            return False
+
+        doctype = b"<!doctype html"
+        start = b""
+        try:
+            async with asyncio.timeout(self.request_timeout):
+                while len(start) < len(doctype):
+                    chunk = await response.content.read(64)
+                    if not chunk:
+                        break
+                    start = (start + chunk).lstrip()
+        except asyncio.TimeoutError as exception:
+            raise EvonicConnectionTimeoutError(
+                f"Timeout occurred while reading response from Evonic device at {self.host}") from exception
+        except aiohttp.ClientError as exception:
+            raise EvonicConnectionError(
+                f"Error occurred while reading response from Evonic device at {self.host}") from exception
+        finally:
+            response.close()
+
+        return start.lower().startswith(doctype)
+
     async def request(self, uri, method, data, host=None, scheme=None):
         """Send a request to the Evonic Fire, falling back to WebSocket if HTTP fails.
+
+        Devices found not to support commands over HTTP are sent every later
+        command over WebSocket directly.
 
         Args:
             uri: The URI endpoint
@@ -231,8 +276,18 @@ class Evonic:
         Raises:
             EvonicConnectionError: Both HTTP and WebSocket requests failed
         """
+        is_command = host is None and uri.startswith(("/voice?", "/cmd?"))
+
+        if is_command and self._http_commands_unsupported:
+            await self.ws_request(uri)
+            return None
+
         try:
-            return await self.http_request(uri, method, data, host, scheme)
+            response = await self.http_request(uri, method, data, host, scheme)
+            if is_command and await self._is_web_page(response):
+                self._http_commands_unsupported = True
+                raise EvonicConnectionError("Device does not support commands over HTTP")
+            return response
         except (EvonicConnectionError, EvonicConnectionTimeoutError) as err:
             if host is not None:
                 raise
@@ -246,6 +301,13 @@ class Evonic:
                 LOGGER.error(
                     "WebSocket fallback also failed for %s: %s", uri, ws_err)
                 raise
+
+    @staticmethod
+    def _new_state(cmd, current) -> int:
+        """Return the state expected after an "on", "off" or "toggle" command."""
+        if cmd == "toggle":
+            return int(not current)
+        return int(cmd == "on")
 
     async def power(self, cmd):
         """ Controls the main lighting for the Evonic Fire.
@@ -268,7 +330,10 @@ class Evonic:
             voice_command = "Fire_ON/OFF"
 
         LOGGER.debug("Sending fire power command: %s", voice_command)
-        return await self.request(f"/voice?command={voice_command}", "GET", None)
+        response = await self.request(f"/voice?command={voice_command}", "GET", None)
+        if self._device is not None:
+            self._device.info.on = self._new_state(cmd, self._device.info.on)
+        return response
 
     async def set_effect(self, effect):
         """ Set an effect on Evonic Fire.
@@ -284,9 +349,42 @@ class Evonic:
             raise EvonicUnsupportedFeature("Not a valid effect for this device")
 
         LOGGER.debug("Setting effect: %s", effect)
-        await self.request(f"/voice?command={effect}", "GET", None)
+        if self._is_paid_effect(effect):
+            await self._send_paid_effect(effect)
+        else:
+            await self.request(f"/voice?command={effect}", "GET", None)
         self._device.light.effect = effect
-        return await self.get_device()
+        return self._device
+
+    def _is_paid_effect(self, effect) -> bool:
+        """Return whether an effect isn't known to be built in to this model."""
+        return effect not in DEFAULT_EFFECTS.get(self._device.info.configs, [])
+
+    async def _send_paid_effect(self, effect):
+        """Set a paid effect.
+
+        Some fires set paid effects by voice command. Others accept the command
+        but ignore it and need an effect message, which only WebSocket supports.
+        The reply is the same for both, so check whether the effect changed.
+        """
+        await self.request(f"/voice?command={effect}", "GET", None)
+        await asyncio.sleep(EFFECT_SETTLE_TIME)
+        if await self._get_active_effect() == effect:
+            return
+
+        LOGGER.debug("Voice command did not set effect %s, sending an effect message", effect)
+        await self.ws_request(f"/effect?command={effect}")
+        await asyncio.sleep(EFFECT_SETTLE_TIME)
+
+    async def _get_active_effect(self) -> str | None:
+        """Return the effect the fire reports, or None if it can't be read."""
+        try:
+            response = await self.http_request("/config.live.json", "GET", None)
+            data = await response.json(content_type=None)
+        except (EvonicError, aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            LOGGER.debug("Could not read the active effect: %s", err)
+            return None
+        return data.get("effect")
 
     async def toggle_feature_light(self):
         """ Toggles the feature light of an Evonic Fire
@@ -299,7 +397,9 @@ class Evonic:
             raise EvonicUnsupportedFeature("Feature Light is not supported on this device")
 
         LOGGER.debug("Toggling feature light")
-        return await self.request(f"/voice?command=Featurelight_NOT", "GET", None)
+        response = await self.request("/voice?command=Featurelight_NOT", "GET", None)
+        self._device.light.feature_light = self._new_state("toggle", self._device.light.feature_light)
+        return response
 
     async def set_temperature(self, temp):
         """ Sets the heater temperature on an Evonic Fire
@@ -327,7 +427,9 @@ class Evonic:
                 raise EvonicError(f"{temp} is not a valid value. Must be between 11 - 32")
 
         LOGGER.debug("Setting temperature to %s", temp)
-        return await self.request(f"/cmd?command=templevel {temp}", "GET", None)
+        response = await self.request(f"/cmd?command=templevel {temp}", "GET", None)
+        self._device.climate.target_temp = temp
+        return response
 
     async def heater_power(self, cmd):
         """ Controls the Heater for the Evonic Fire.
@@ -350,7 +452,10 @@ class Evonic:
             voice_command = "Heater_NOT"
 
         LOGGER.debug("Sending heater power command: %s", voice_command)
-        return await self.request(f"/voice?command={voice_command}", "GET", None)
+        response = await self.request(f"/voice?command={voice_command}", "GET", None)
+        if self._device is not None:
+            self._device.climate.heating = self._new_state(cmd, self._device.climate.heating)
+        return response
 
     async def get_device(self):
         """Get the device information.

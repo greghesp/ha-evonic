@@ -17,6 +17,15 @@ class EvonicCoordinator(DataUpdateCoordinator[EvonicDevice]):
         )
         super().__init__(hass, LOGGER, name=DOMAIN, update_interval=SCAN_INTERVAL)
 
+    async def async_command_sent(self) -> None:
+        """Show the state expected after a command, then confirm it with the fire.
+
+        Requested refreshes are rate limited, so waiting for one can leave the
+        old state showing for several seconds.
+        """
+        self.async_update_listeners()
+        await self.async_request_refresh()
+
     async def _async_update_data(self) -> EvonicDevice:
         try:
             device = await self.evonic.get_device()

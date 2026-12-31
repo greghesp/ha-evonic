@@ -114,9 +114,13 @@ Send as: `{"voice": "<command>"}`
 
 ### `effect` — Set Effect
 
-Send as: `{"effect": "<EffectName>"}`
+Send as: `{"effect":"<EffectName>"}`
 
 Sets the active effect by name. Used for effects from the custom `effectList` (all-caps names indicate user-created effects).
+
+Paid effects need this message on some fires, which accept `/voice?command=<EffectName>` for them with a `200` but do nothing. There is no known local HTTP equivalent.
+
+> Send WebSocket messages without a space after the colon. Some firmware reads the space and quotes as part of the value and silently ignores the message.
 
 ---
 
@@ -171,7 +175,7 @@ The device pushes state updates as JSON objects. Fields present depend on what c
 
 | Field | Type | Description |
 |---|---|---|
-| `templevel` | int | Target temperature (setpoint) |
+| `templevel` | int | Target temperature (setpoint), in the unit set by `fahrenheit` |
 | `temperature` | int | Actual sensor temperature. `-127` or `127` = sensor error |
 | `fahrenheit` | `0` or `1` | Temperature unit (0=°C, 1=°F) |
 
@@ -362,6 +366,8 @@ All requests are `GET` to `http://{device_ip}/`.
 | `GET /config?restore=ok` | Factory reset the device | Clears all settings and returns to AP mode |
 | `GET /auth?pass={password}` | Authenticate for admin access | Returns `allowed` or error string |
 | `GET /setscenary` | Reload and apply the active scenary file | Call after writing to the scenary file via `/edit` |
+
+> Some firmware (e.g. Element4 Volta) does not implement `/voice` and `/cmd` over HTTP. It returns the web UI's HTML page with a `200` status and does not run the command, so commands must be sent over WebSocket instead.
 
 ### Admin Endpoints
 
