@@ -177,7 +177,7 @@ class Evonic:
         """Send a command to the Evonic Fire via WebSocket.
 
         Opens a connection, sends the command, then closes immediately.
-        Only supports /voice and /cmd endpoints.
+        Supports /voice and /cmd, plus /effect, which has no HTTP equivalent.
 
         Args:
             uri: The URI endpoint (e.g. /voice?command=Fire_ON)
@@ -187,7 +187,7 @@ class Evonic:
             EvonicConnectionTimeoutError: A timeout occurred while communicating
         """
         parsed = urlparse(uri)
-        command_type = parsed.path.lstrip("/")  # "voice" or "cmd"
+        command_type = parsed.path.lstrip("/")  # "voice", "cmd" or "effect"
         params = parse_qs(parsed.query)
         command_value = params.get("command", [None])[0]
 
@@ -344,9 +344,33 @@ class Evonic:
             raise EvonicUnsupportedFeature("Not a valid effect for this device")
 
         LOGGER.debug("Setting effect: %s", effect)
-        await self.request(f"/voice?command={effect}", "GET", None)
+        if self._is_paid_effect(effect):
+            await self._send_paid_effect(effect)
+        else:
+            await self.request(f"/voice?command={effect}", "GET", None)
         self._device.light.effect = effect
-        return await self.get_device()
+        return self._device
+
+    def _is_paid_effect(self, effect) -> bool:
+        """Return whether an effect was added to this fire rather than built in.
+
+        Models without a built-in list can't be told apart, so are treated as
+        having no paid effects.
+        """
+        built_in = DEFAULT_EFFECTS.get(self._device.info.configs)
+        return built_in is not None and effect not in built_in
+
+    async def _send_paid_effect(self, effect):
+        """Set a paid effect.
+
+        Some fires accept paid effects as a voice command but ignore them, so
+        they are sent as an effect message, which only WebSocket supports.
+        """
+        try:
+            await self.ws_request(f"/effect?command={effect}")
+        except (EvonicConnectionError, EvonicConnectionTimeoutError) as err:
+            LOGGER.warning("Setting paid effect %s over WebSocket failed, trying a voice command: %s", effect, err)
+            await self.request(f"/voice?command={effect}", "GET", None)
 
     async def toggle_feature_light(self):
         """ Toggles the feature light of an Evonic Fire
