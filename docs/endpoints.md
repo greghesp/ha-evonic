@@ -114,11 +114,13 @@ Send as: `{"voice": "<command>"}`
 
 ### `effect` — Set Effect
 
-Send as: `{"effect": "<EffectName>"}`
+Send as: `{"effect":"<EffectName>"}`
 
 Sets the active effect by name. Used for effects from the custom `effectList` (all-caps names indicate user-created effects).
 
 Paid effects need this message on some fires, which accept `/voice?command=<EffectName>` for them with a `200` but do nothing. There is no known local HTTP equivalent.
+
+> Send WebSocket messages without a space after the colon. Some firmware reads the space and quotes as part of the value and silently ignores the message.
 
 ---
 

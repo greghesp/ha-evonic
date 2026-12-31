@@ -103,6 +103,9 @@ from .exceptions import (
 
 LOGGER = logging.getLogger(__name__)
 
+# Seconds to let the fire apply an effect before reading its state
+EFFECT_SETTLE_TIME = 1.0
+
 
 @dataclass
 class Evonic:
@@ -194,7 +197,9 @@ class Evonic:
         if command_value is None:
             raise EvonicConnectionError(f"Cannot convert URI to WebSocket command: {uri}")
 
-        message = json.dumps({command_type: command_value})
+        # Must be compact: some firmware reads a space after the colon as part of
+        # the value, so the command is silently ignored
+        message = json.dumps({command_type: command_value}, separators=(",", ":"))
         ws_url = f"ws://{self.host}:81"
 
         if self.session is None:
@@ -352,25 +357,34 @@ class Evonic:
         return self._device
 
     def _is_paid_effect(self, effect) -> bool:
-        """Return whether an effect was added to this fire rather than built in.
-
-        Models without a built-in list can't be told apart, so are treated as
-        having no paid effects.
-        """
-        built_in = DEFAULT_EFFECTS.get(self._device.info.configs)
-        return built_in is not None and effect not in built_in
+        """Return whether an effect isn't known to be built in to this model."""
+        return effect not in DEFAULT_EFFECTS.get(self._device.info.configs, [])
 
     async def _send_paid_effect(self, effect):
         """Set a paid effect.
 
-        Some fires accept paid effects as a voice command but ignore them, so
-        they are sent as an effect message, which only WebSocket supports.
+        Some fires set paid effects by voice command. Others accept the command
+        but ignore it and need an effect message, which only WebSocket supports.
+        The reply is the same for both, so check whether the effect changed.
         """
+        await self.request(f"/voice?command={effect}", "GET", None)
+        await asyncio.sleep(EFFECT_SETTLE_TIME)
+        if await self._get_active_effect() == effect:
+            return
+
+        LOGGER.debug("Voice command did not set effect %s, sending an effect message", effect)
+        await self.ws_request(f"/effect?command={effect}")
+        await asyncio.sleep(EFFECT_SETTLE_TIME)
+
+    async def _get_active_effect(self) -> str | None:
+        """Return the effect the fire reports, or None if it can't be read."""
         try:
-            await self.ws_request(f"/effect?command={effect}")
-        except (EvonicConnectionError, EvonicConnectionTimeoutError) as err:
-            LOGGER.warning("Setting paid effect %s over WebSocket failed, trying a voice command: %s", effect, err)
-            await self.request(f"/voice?command={effect}", "GET", None)
+            response = await self.http_request("/config.live.json", "GET", None)
+            data = await response.json(content_type=None)
+        except (EvonicError, aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            LOGGER.debug("Could not read the active effect: %s", err)
+            return None
+        return data.get("effect")
 
     async def toggle_feature_light(self):
         """ Toggles the feature light of an Evonic Fire
