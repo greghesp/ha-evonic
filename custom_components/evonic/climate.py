@@ -75,7 +75,7 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
         if hvac_mode == HVACMode.OFF:
             await self.coordinator.evonic.heater_power("off")
 
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent()
 
     @property
     def native_current_temperature(self) -> float | None:
@@ -107,7 +107,7 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
             temp = round((temp - 32) * 5 / 9)
 
         await self.coordinator.evonic.set_temperature(temp)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent()
 
 @callback
 def create_supported_entities(

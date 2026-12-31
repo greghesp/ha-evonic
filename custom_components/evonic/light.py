@@ -51,13 +51,13 @@ class EvonicFeatureLight(EvonicEntity, LightEntity):
         """Turn off the power"""
         if self.is_on:
             await self.coordinator.evonic.toggle_feature_light()
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent()
 
     async def async_turn_on(self) -> None:
         """Turn on the power"""
         if not self.is_on:
             await self.coordinator.evonic.toggle_feature_light()
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent()
 
 
 class EvonicFireLight(EvonicEntity, LightEntity):
@@ -94,7 +94,7 @@ class EvonicFireLight(EvonicEntity, LightEntity):
     async def async_turn_off(self) -> None:
         """Turn off the power"""
         await self.coordinator.evonic.power("off")
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent()
 
     async def async_turn_on(self, **kwargs) -> None:
         """Turn on the power"""
@@ -103,9 +103,8 @@ class EvonicFireLight(EvonicEntity, LightEntity):
 
         if ATTR_EFFECT in kwargs:
             await self.coordinator.evonic.set_effect(kwargs[ATTR_EFFECT])
-            self.async_write_ha_state()
 
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent()
 
 
 @callback

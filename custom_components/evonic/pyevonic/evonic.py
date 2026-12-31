@@ -297,6 +297,13 @@ class Evonic:
                     "WebSocket fallback also failed for %s: %s", uri, ws_err)
                 raise
 
+    @staticmethod
+    def _new_state(cmd, current) -> int:
+        """Return the state expected after an "on", "off" or "toggle" command."""
+        if cmd == "toggle":
+            return int(not current)
+        return int(cmd == "on")
+
     async def power(self, cmd):
         """ Controls the main lighting for the Evonic Fire.
 
@@ -318,7 +325,10 @@ class Evonic:
             voice_command = "Fire_ON/OFF"
 
         LOGGER.debug("Sending fire power command: %s", voice_command)
-        return await self.request(f"/voice?command={voice_command}", "GET", None)
+        response = await self.request(f"/voice?command={voice_command}", "GET", None)
+        if self._device is not None:
+            self._device.info.on = self._new_state(cmd, self._device.info.on)
+        return response
 
     async def set_effect(self, effect):
         """ Set an effect on Evonic Fire.
@@ -349,7 +359,9 @@ class Evonic:
             raise EvonicUnsupportedFeature("Feature Light is not supported on this device")
 
         LOGGER.debug("Toggling feature light")
-        return await self.request(f"/voice?command=Featurelight_NOT", "GET", None)
+        response = await self.request("/voice?command=Featurelight_NOT", "GET", None)
+        self._device.light.feature_light = self._new_state("toggle", self._device.light.feature_light)
+        return response
 
     async def set_temperature(self, temp):
         """ Sets the heater temperature on an Evonic Fire
@@ -377,7 +389,9 @@ class Evonic:
                 raise EvonicError(f"{temp} is not a valid value. Must be between 11 - 32")
 
         LOGGER.debug("Setting temperature to %s", temp)
-        return await self.request(f"/cmd?command=templevel {temp}", "GET", None)
+        response = await self.request(f"/cmd?command=templevel {temp}", "GET", None)
+        self._device.climate.target_temp = temp
+        return response
 
     async def heater_power(self, cmd):
         """ Controls the Heater for the Evonic Fire.
@@ -400,7 +414,10 @@ class Evonic:
             voice_command = "Heater_NOT"
 
         LOGGER.debug("Sending heater power command: %s", voice_command)
-        return await self.request(f"/voice?command={voice_command}", "GET", None)
+        response = await self.request(f"/voice?command={voice_command}", "GET", None)
+        if self._device is not None:
+            self._device.climate.heating = self._new_state(cmd, self._device.climate.heating)
+        return response
 
     async def get_device(self):
         """Get the device information.
