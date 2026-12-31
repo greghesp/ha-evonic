@@ -88,7 +88,6 @@ from datetime import datetime, timedelta
 from urllib.parse import urlparse, parse_qs
 
 import aiohttp
-import async_timeout
 
 from .models import Device
 
@@ -147,7 +146,7 @@ class Evonic:
         LOGGER.debug("Sending HTTP %s request to %s", method, url)
 
         try:
-            async with async_timeout.timeout(self.request_timeout):
+            async with asyncio.timeout(self.request_timeout):
                 response = await self.session.request(method, url, json=data)
 
             if (response.status // 100) in [4, 5]:
@@ -203,7 +202,7 @@ class Evonic:
         LOGGER.debug("Connecting to WebSocket at %s, sending: %s", ws_url, message)
 
         try:
-            async with async_timeout.timeout(self.request_timeout):
+            async with asyncio.timeout(self.request_timeout):
                 async with self.session.ws_connect(ws_url, protocols=["arduino"]) as ws:
                     await ws.send_str(message)
                     LOGGER.debug("WebSocket message sent to %s, closing connection", ws_url)
