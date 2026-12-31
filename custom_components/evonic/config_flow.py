@@ -163,9 +163,13 @@ class EvonicOptionsFlow(OptionsFlow):
                         await self.hass.config_entries.async_reload(
                             self.config_entry.entry_id
                         )
-                        return self.async_create_entry(title="", data={})
+                        return self.async_create_entry(
+                            title="", data=dict(self.config_entry.options)
+                        )
                 else:
-                    return self.async_create_entry(title="", data={})
+                    return self.async_create_entry(
+                        title="", data=dict(self.config_entry.options)
+                    )
 
         return self.async_show_form(
             step_id="init",

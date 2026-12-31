@@ -4,12 +4,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.const import Platform
 
-from .const import DOMAIN, LOGGER
+from .const import CONF_TEMPERATURE_OFFSET, DOMAIN, LOGGER
 from .coordinator import EvonicCoordinator
 
 PLATFORMS = (
     Platform.LIGHT,
     Platform.CLIMATE,
+    Platform.NUMBER,
     Platform.SENSOR,
 )
 
@@ -29,6 +30,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_reload_entry(hass, entry):
+    """Apply a changed temperature offset, or reload for any other change."""
+    coordinator: EvonicCoordinator = hass.data[DOMAIN][entry.entry_id]
+    offset = int(entry.options.get(CONF_TEMPERATURE_OFFSET, 0))
+    if offset != coordinator.temperature_offset:
+        coordinator.temperature_offset = offset
+        coordinator.async_update_listeners()
+        return
+
     await hass.config_entries.async_reload(entry.entry_id)
 
 

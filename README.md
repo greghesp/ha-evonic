@@ -21,6 +21,7 @@ Unofficial local integration for Evonic electric fires, and compatible fires fro
 | Feature Light | Light | Feature/accent lighting on/off (if supported by model) |
 | Heater | Climate | Heater on/off and target temperature (°C or °F) |
 | Current Temperature | Climate | Ambient temperature reading |
+| Temperature offset | Number (configuration) | Corrects a fire that reads the room temperature too high or low |
 | Wi-Fi Signal | Sensor (diagnostic) | Device Wi-Fi signal strength in dBm |
 | Heater Usage | Sensor (diagnostic) | Current heater power draw in Watts |
 | LED Usage | Sensor (diagnostic) | Current LED power draw in Watts |
@@ -56,6 +57,18 @@ Entities are only created if the feature is supported by your specific model —
 Since this integration connects locally, it is strongly recommended to assign your fire a **static IP address** (via your router's DHCP reservation) to prevent the connection breaking if the IP changes.
 
 To change the IP address later, go to the integration's options via **Settings → Devices & Services → Evonic → Configure**.
+
+---
+
+## Temperature Offset
+
+If your fire reads the room temperature too high or low, set **Temperature offset** on its device page. The offset is added to the temperatures Home Assistant shows, and undone when a target is sent to the fire.
+
+For example, if the fire reads 22° but the room is 20°, set the offset to -2. Home Assistant then shows 20°, and asking for 22° sets the fire to 24°.
+
+- Changing the offset doesn't change the fire's own target, so the target shown in Home Assistant moves instead.
+- The fire's own app and web page still show the uncorrected temperatures.
+- The offset is in the fire's own unit, so set it again if you switch the fire between °C and °F.
 
 ---
 

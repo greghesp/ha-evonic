@@ -46,14 +46,16 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
         super()._handle_coordinator_update()
 
     def _update_temperature_unit(self) -> None:
+        # Limits move with the offset, so every target offered is one the fire accepts
+        offset = self.coordinator.temperature_offset
         if self.coordinator.data.climate.fahrenheit:
             self._attr_native_temperature_unit = UnitOfTemperature.FAHRENHEIT
-            self._attr_min_temp = 50.0
-            self._attr_max_temp = 90.0
+            self._attr_min_temp = 50.0 + offset
+            self._attr_max_temp = 90.0 + offset
         else:
             self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
-            self._attr_min_temp = 11.0
-            self._attr_max_temp = 32.0
+            self._attr_min_temp = 11.0 + offset
+            self._attr_max_temp = 32.0 + offset
 
     # HVAC Control
 
@@ -79,25 +81,25 @@ class EvonicHeater(EvonicEntity, ClimateEntity):
 
     @property
     def native_current_temperature(self) -> float | None:
-        """Return the current temperature in the device's unit."""
+        """Return the corrected current temperature in the device's unit."""
         if not isinstance(self.coordinator.data.climate.current_temp, int):
             return None
-        return float(self.coordinator.data.climate.current_temp)
+        return float(self.coordinator.data.climate.current_temp + self.coordinator.temperature_offset)
 
     @property
     def native_target_temperature(self) -> float | None:
-        """Return the target temperature in the device's unit."""
+        """Return the corrected target temperature in the device's unit."""
         if not isinstance(self.coordinator.data.climate.target_temp, int):
             return None
-        return float(self.coordinator.data.climate.target_temp)
+        return float(self.coordinator.data.climate.target_temp + self.coordinator.temperature_offset)
 
     async def async_set_temperature(self, **kwargs) -> None:
         """Set new target temperature. HA sends it in the entity's declared unit,
-        which is the device's own unit, as the device expects."""
+        which is the device's own unit, so only the offset needs undoing."""
         if "temperature" not in kwargs:
             raise ValueError(f"Expected attribute 'temperature'")
 
-        temp = round(kwargs["temperature"])
+        temp = round(kwargs["temperature"] - self.coordinator.temperature_offset)
         await self.coordinator.evonic.set_temperature(temp)
         await self.coordinator.async_command_sent()
 
